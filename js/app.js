@@ -1,6 +1,6 @@
 import { renderLogin, setupLoginHandlers } from './login.js';
 import { renderHome, setupHomeHandlers, initHome, renderHomeFromCache } from './home.js';
-import { renderReport, renderNoReport, renderFullReport } from './report.js';
+import { renderReport, renderNoReport, renderFullReport, saveReportPdf } from './report.js';
 
 import { currentToken, isMobile, renewSession } from './mobile-session.js';
 import { ApiService } from './api.js';
@@ -97,6 +97,7 @@ class Router {
 
         const app = document.getElementById('app');
         app.innerHTML = renderFullReport();
+        document.getElementById('saveReportPdf')?.addEventListener('click', saveReportPdf);
     }
 }
 

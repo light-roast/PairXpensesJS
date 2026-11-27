@@ -1,4 +1,18 @@
 import { escapeHtml } from './html.js';
+import { isMobile } from './mobile-session.js';
+
+export function saveReportPdf() {
+    if (!isMobile) {
+        window.print();
+        return;
+    }
+
+    if (window.PairXpensesPrint) {
+        window.PairXpensesPrint.postMessage('print');
+    } else {
+        window.alert('Install the latest PairXpenses APK to save a PDF.');
+    }
+}
 export function renderReport() {
     const report = JSON.parse(sessionStorage.getItem('report') || '{}');
 
@@ -104,7 +118,7 @@ export function renderFullReport() {
         <div class="full-report-container">
             <div class="full-report-actions no-print">
                 <button onclick="window.location.hash = '#home'">Back to Home</button>
-                <button onclick="window.print()">Save as PDF</button>
+                <button type="button" id="saveReportPdf">Save as PDF</button>
             </div>
 
             <header class="full-report-heading">

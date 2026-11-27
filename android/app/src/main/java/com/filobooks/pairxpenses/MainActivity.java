@@ -1,6 +1,10 @@
 package com.filobooks.pairxpenses;
 
+import android.net.Uri;
+import android.print.PrintAttributes;
+import android.print.PrintManager;
 import android.webkit.WebView;
+import android.widget.Toast;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 import com.getcapacitor.BridgeActivity;
@@ -41,6 +45,29 @@ public class MainActivity extends BridgeActivity {
                     webView.post(() -> { if (!isDestroyed()) reply.postMessage(response.toString()); });
                 });
             });
+        WebViewCompat.addWebMessageListener(view, "PairXpensesPrint", Collections.singleton(SITE),
+            (webView, message, origin, mainFrame, reply) -> {
+                if (!mainFrame || !SITE.equals(origin.toString()) || !"print".equals(message.getData())) return;
+                printReport(webView);
+            });
         super.load();
+    }
+
+    private void printReport(WebView view) {
+        String url = view.getUrl();
+        if (isFinishing() || isDestroyed() || url == null || !"full-report".equals(Uri.parse(url).getFragment())) return;
+
+        PrintManager printer = getSystemService(PrintManager.class);
+        if (printer != null) {
+            try {
+                String title = "PairXpenses - Full Expense Report";
+                printer.print(title, view.createPrintDocumentAdapter(title),
+                    new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build());
+                return;
+            } catch (IllegalStateException e) {
+                // The system print dialog may be unavailable as the activity closes.
+            }
+        }
+        Toast.makeText(this, "Could not open the print dialog. Please try again.", Toast.LENGTH_LONG).show();
     }
 }
