@@ -1,0 +1,14 @@
+{
+  "appId": "com.filobooks.pairxpenses",
+  "appName": "PairXpenses",
+  "webDir": "mobile",
+  "server": {
+    "url": "https://pairxpensesapp.azurewebsites.net",
+    "cleartext": false,
+    "errorPath": "index.html"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "loggingBehavior": "none"
+  }
+}

@@ -1,3 +1,4 @@
+import { escapeHtml } from './html.js';
 export function renderReport() {
     const report = JSON.parse(sessionStorage.getItem('report') || '{}');
 
@@ -5,14 +6,14 @@ export function renderReport() {
         <div class="report-container">
             <h1>Monthly Expense Report</h1>
             <div class="report-content">
-                <p>${report.report1 || ''}</p>
-                <p>${report.report2 || ''}</p>
-                <p>${report.report3 || ''}</p>
-                <p>${report.report4 || ''}</p>
-                <p>${report.report5 || ''}</p>
+                <p>${escapeHtml(report.report1 || '')}</p>
+                <p>${escapeHtml(report.report2 || '')}</p>
+                <p>${escapeHtml(report.report3 || '')}</p>
+                <p>${escapeHtml(report.report4 || '')}</p>
+                <p>${escapeHtml(report.report5 || '')}</p>
             </div>
             <div class="final-report">
-                ${report.finalReport || 'No report data available'}
+                ${escapeHtml(report.finalReport || 'No report data available')}
             </div>
             <div class="report-actions">
                 <button onclick="window.location.hash = '#home'">Back to Home</button>
@@ -48,7 +49,7 @@ function renderItemTable(title, items) {
         ? `<div class="full-report-empty">No entries.</div>`
         : items.map(it => `
             <div class="full-report-row">
-                <span>${it.name}</span>
+                <span>${escapeHtml(it.name)}</span>
                 <span>${formatCurrency(it.value)}</span>
                 <span>${formatDate(it.createDate)}</span>
             </div>
@@ -76,7 +77,7 @@ function renderItemTable(title, items) {
 function renderUserBlock(user) {
     return `
         <div class="full-report-user">
-            <h2>${user.name}</h2>
+            <h2>${escapeHtml(user.name)}</h2>
             ${renderItemTable('Payments', user.payments || [])}
             ${renderItemTable('Debts', user.debts || [])}
         </div>
@@ -113,12 +114,12 @@ export function renderFullReport() {
 
             <section class="full-report-summary">
                 <h2>Monthly Expense Report</h2>
-                <p>${report.report1 || ''}</p>
-                <p>${report.report2 || ''}</p>
-                <p>${report.report3 || ''}</p>
-                <p>${report.report4 || ''}</p>
-                <p>${report.report5 || ''}</p>
-                <div class="full-report-final">${report.finalReport || ''}</div>
+                <p>${escapeHtml(report.report1 || '')}</p>
+                <p>${escapeHtml(report.report2 || '')}</p>
+                <p>${escapeHtml(report.report3 || '')}</p>
+                <p>${escapeHtml(report.report4 || '')}</p>
+                <p>${escapeHtml(report.report5 || '')}</p>
+                <div class="full-report-final">${escapeHtml(report.finalReport || '')}</div>
             </section>
 
             <section class="full-report-users">

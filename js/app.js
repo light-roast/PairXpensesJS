@@ -2,6 +2,9 @@ import { renderLogin, setupLoginHandlers } from './login.js';
 import { renderHome, setupHomeHandlers, initHome, renderHomeFromCache } from './home.js';
 import { renderReport, renderNoReport, renderFullReport } from './report.js';
 
+import { currentToken, isMobile, renewSession } from './mobile-session.js';
+import { ApiService } from './api.js';
+
 // Router
 class Router {
     constructor() {
@@ -24,7 +27,7 @@ class Router {
     }
     
     isAuthenticated() {
-        return !!localStorage.getItem('token');
+        return Boolean(currentToken());
     }
     
     async handleLogin() {
@@ -98,6 +101,25 @@ class Router {
 }
 
 // Initialize app
-document.addEventListener('DOMContentLoaded', () => {
+async function startApp() {
+    if (isMobile) {
+        try {
+            await renewSession();
+        } catch {
+            const app = document.getElementById('app');
+            app.innerHTML = '<p>Could not connect to your session.</p><button id="retrySession">Retry</button>';
+            document.getElementById('retrySession').onclick = startApp;
+            return;
+        }
+        document.addEventListener('visibilitychange', async () => {
+            if (document.hidden || !currentToken() || !ApiService.isTokenExpired(currentToken())) return;
+            try {
+                if (!await renewSession()) window.location.replace('/');
+            } catch {
+                // The next authenticated request can retry when connectivity returns.
+            }
+        });
+    }
     new Router();
-});
+}
+document.addEventListener('DOMContentLoaded', startApp);

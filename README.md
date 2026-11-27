@@ -135,3 +135,11 @@ Works in all modern browsers that support:
 - LocalStorage
 - Arrow functions
 - M.
+
+## Private Android APK
+
+The Android app opens the hosted PairXpenses website. Its Android-only bridge holds the refresh credential in encrypted, device-local storage. Each phone has an independent session with a rolling 90-day inactivity limit. The website continues using the existing JWT login.
+
+From this directory, install the locked dependencies and generate the Android assets with `npm ci` and `npx cap sync android`. Open the project with `npx cap open android`. With JDK 21 and Android SDK 36 installed, `android\gradlew.bat -p android assembleDebug` builds a test APK on Windows. For private distribution, use Android Studio's **Generate Signed Bundle / APK** action and keep the release signing key for future updates.
+
+Mobile login requires the API's AddMobileSessions migration and mobile endpoints, plus the hosted frontend changes. Apply the migration to the intended database as a separate deployment step. Closing and reopening the app restores the session. **Sign out of this phone** revokes its refresh credential.

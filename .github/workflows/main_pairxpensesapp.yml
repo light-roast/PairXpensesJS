@@ -33,7 +33,13 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: node-app
-          path: .
+          path: |
+            index.html
+            js/
+            styles/
+            web.config
+            package.json
+            package-lock.json
 
   deploy:
     runs-on: ubuntu-latest

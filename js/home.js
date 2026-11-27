@@ -1,5 +1,8 @@
+import { escapeHtml } from './html.js';
 import { ApiService } from './api.js';
 import { saveHomeCache as _saveHomeCache, loadHomeCache } from './cache.js';
+
+import { isMobile, mobileLogout } from './mobile-session.js';
 
 let state = {
     users: [],
@@ -78,6 +81,7 @@ export function renderHome() {
         </main>
         
         <section class="actions-section">
+            ${isMobile ? '<button id="mobileSignOut">Sign out of this phone</button>' : ''}
             <button id="generateReportBtn">Generate report</button>
             <button id="generateFullReportBtn">Full report (PDF)</button>
             <div>
@@ -141,18 +145,18 @@ function renderChargeControl() {
                 <input type="range" id="percentageSlider" min="0" max="100" value="${state.percentageA}" />
                 <div class="mobile-percentage-controls">
                     <div class="mobile-percentage-input">
-                        <label for="percentageAInput">${state.userA.name}</label>
+                        <label for="percentageAInput">${escapeHtml(state.userA.name)}</label>
                         <input type="number" id="percentageAInput" min="0" max="100" value="${state.percentageA}" />
                     </div>
                     <div class="mobile-percentage-input">
-                        <label for="percentageBInput">${state.userB.name}</label>
+                        <label for="percentageBInput">${escapeHtml(state.userB.name)}</label>
                         <input type="number" id="percentageBInput" min="0" max="100" value="${100 - state.percentageA}" />
                     </div>
                 </div>
             </div>
             <div class="percentage-display">
-                <span>${state.userA.name}: <strong id="percentageADisplay">${state.percentageA}%</strong></span>
-                <span>${state.userB.name}: <strong id="percentageBDisplay">${100 - state.percentageA}%</strong></span>
+                <span>${escapeHtml(state.userA.name)}: <strong id="percentageADisplay">${state.percentageA}%</strong></span>
+                <span>${escapeHtml(state.userB.name)}: <strong id="percentageBDisplay">${100 - state.percentageA}%</strong></span>
             </div>
             <div class="toggle-order">
                 <label for="reverseOrderCheckbox">Reverse Order:</label>
@@ -208,7 +212,7 @@ function renderUserColumn(user, userKey) {
     return `
         <div class="user-column">
             <div class="user-name">
-                <h3 id="userName${userKey}">${user.name}</h3>
+                <h3 id="userName${userKey}">${escapeHtml(user.name)}</h3>
                 <i class="bi bi-pencil-square edit-user-icon" data-userkey="${userKey}" style="cursor: pointer;"></i>
             </div>
             
@@ -264,8 +268,8 @@ function renderPaymentItem(payment) {
     const value = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 }).format(payment.value);
     
     return `
-        <div class="item-row" onclick="openItemModal('payment', ${payment.id}, '${payment.name.replace(/'/g, "\\'")}'  , ${payment.value}, ${payment.userId})" style="cursor: pointer;">
-            <span>${payment.name}</span>
+        <div class="item-row" data-kind="payment" data-id="${payment.id}" style="cursor: pointer;">
+            <span>${escapeHtml(payment.name)}</span>
             <span>${value}</span>
             <span>${date}</span>
         </div>
@@ -277,8 +281,8 @@ function renderDebtItem(debt) {
     const value = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 }).format(debt.value);
     
     return `
-        <div class="item-row" onclick="openItemModal('debt', ${debt.id}, '${debt.name.replace(/'/g, "\\'")}'  , ${debt.value}, ${debt.userId})" style="cursor: pointer;">
-            <span>${debt.name}</span>
+        <div class="item-row" data-kind="debt" data-id="${debt.id}" style="cursor: pointer;">
+            <span>${escapeHtml(debt.name)}</span>
             <span>${value}</span>
             <span>${date}</span>
         </div>
@@ -286,6 +290,25 @@ function renderDebtItem(debt) {
 }
 
 export function setupHomeHandlers() {
+    document.querySelectorAll('.item-row[data-kind]').forEach(row => {
+        row.addEventListener('click', () => {
+            const kind = row.dataset.kind;
+            const items = kind === 'payment'
+                ? [...state.paymentsA, ...state.paymentsB]
+                : [...state.debtsA, ...state.debtsB];
+            const item = items.find(entry => entry.id === Number(row.dataset.id));
+            if (item) window.openItemModal(kind, item.id, item.name, item.value, item.userId);
+        });
+    });
+    document.getElementById('mobileSignOut')?.addEventListener('click', async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try { await mobileLogout(); }
+        catch {
+            button.disabled = false;
+            window.alert('Could not sign out. Check your connection and try again.');
+        }
+    });
     // Percentage controls
     const slider = document.getElementById('percentageSlider');
     if (slider) {

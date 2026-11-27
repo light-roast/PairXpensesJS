@@ -1,5 +1,7 @@
 import { clearHomeCache } from './cache.js';
 
+import { currentToken, isMobile, mobileLogin, renewSession } from './mobile-session.js';
+
 // API Configuration
 const API_BASE_URL = 'https://pairxpenses.azurewebsites.net/api';
 
@@ -117,6 +119,23 @@ export class ApiService {
         }
     }
     static async request(endpoint, options = {}) {
+        if (isMobile) {
+            let token = currentToken();
+            if (this.isTokenExpired(token)) token = await renewSession();
+            if (token) {
+                const send = credential => fetch(`${API_BASE_URL}${endpoint}`, {
+                    ...options,
+                    headers: { 'Content-Type': 'application/json', ...options.headers, Authorization: `Bearer ${credential}` }
+                });
+                const response = await send(token);
+                if (response.status !== 401) return response;
+                // Only a definitive authentication rejection is eligible for a retry.
+                const replacement = currentToken() !== token ? currentToken() : await renewSession();
+                if (replacement) return send(replacement);
+            }
+            this.showExpiredTokenModal();
+            return null;
+        }
         // Skip token validation for login endpoint
         if (!endpoint.includes('/Account/Login')) {
             const token = localStorage.getItem('token');
@@ -156,6 +175,7 @@ export class ApiService {
 
     // User endpoints
     static async login(username, password) {
+        if (isMobile) return mobileLogin(username, password);
         try {
             const response = await this.request('/Account/Login', {
                 method: 'POST',
