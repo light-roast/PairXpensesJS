@@ -4,11 +4,7 @@ import { clearHomeCache } from './cache.js';
 import { currentToken, isMobile, mobileLogin, renewSession } from './mobile-session.js';
 
 // API Configuration
-const isLocalPreview = typeof window !== 'undefined'
-    && ['localhost', '127.0.0.1'].includes(window.location?.hostname);
-const API_BASE_URL = isLocalPreview
-    ? 'http://127.0.0.1:54293/api'
-    : 'https://pairxpenses.azurewebsites.net/api';
+const API_BASE_URL = 'https://pairxpenses.azurewebsites.net/api';
 
 // API Service
 export class ApiService {
