@@ -12,6 +12,16 @@ nav {
     border-bottom: 1px solid var(--border);
 }
 
+#monthSelector, .entry-date {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    padding: 0.45rem;
+    font: inherit;
+    color-scheme: dark;
+}
+
 nav h1 {
     font-family: "Expletus Sans", sans-serif;
     letter-spacing: 0.5px;

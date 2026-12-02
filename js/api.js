@@ -1,9 +1,12 @@
+import { selectedMonth } from './month.js';
 import { clearHomeCache } from './cache.js';
 
 import { currentToken, isMobile, mobileLogin, renewSession } from './mobile-session.js';
 
 // API Configuration
-const API_BASE_URL = 'https://pairxpenses.azurewebsites.net/api';
+const API_BASE_URL = ['localhost', '127.0.0.1'].includes(window.location.hostname)
+    ? 'http://127.0.0.1:54293/api'
+    : 'https://pairxpenses.azurewebsites.net/api';
 
 // API Service
 export class ApiService {
@@ -119,6 +122,9 @@ export class ApiService {
         }
     }
     static async request(endpoint, options = {}) {
+        if (/^\/(Payment|Debt|Report)(?:[/?]|$)/i.test(endpoint)) {
+            endpoint += (endpoint.includes('?') ? '&' : '?') + 'month=' + selectedMonth();
+        }
         if (isMobile) {
             let token = currentToken();
             if (this.isTokenExpired(token)) token = await renewSession();
@@ -197,22 +203,9 @@ export class ApiService {
     }
 
     static async getUsers() {
-        try {
-            const response = await this.request('/User');
-            if (response && response.ok) {
-                return await response.json();
-            }
-            return [
-                { id: 1, name: 'User A' },
-                { id: 2, name: 'User B' }
-            ];
-        } catch (error) {
-            console.error('Get users error:', error);
-            return [
-                { id: 1, name: 'User A' },
-                { id: 2, name: 'User B' }
-            ];
-        }
+        const response = await this.request('/User');
+        if (!response?.ok) throw new Error('Could not load data for the selected month.');
+        return response.json();
     }
 
     static async updateUser(userId, newName) {
@@ -234,16 +227,9 @@ export class ApiService {
 
     // Payment endpoints
     static async getPaymentsByUser(userId) {
-        try {
-            const response = await this.request(`/Payment/user/${userId}`);
-            if (response && response.ok) {
-                return await response.json();
-            }
-            return [];
-        } catch (error) {
-            console.error('Get payments error:', error);
-            return [];
-        }
+        const response = await this.request(`/Payment/user/${userId}`);
+        if (!response?.ok) throw new Error('Could not load data for the selected month.');
+        return response.json();
     }
 
     static async getTotalPaymentByUser(userId) {
@@ -311,18 +297,6 @@ export class ApiService {
         }
     }
 
-    static async deleteAllPayments() {
-        try {
-            const response = await this.request('/Payment/deleteAll', {
-                method: 'DELETE'
-            });
-            return response && response.ok;
-        } catch (error) {
-            console.error('Delete all payments error:', error);
-            return false;
-        }
-    }
-
     // Report endpoint
     static async getReport(percentageA) {
         try {
@@ -339,16 +313,9 @@ export class ApiService {
 
     // Debt endpoints
     static async getDebtsByUser(userId) {
-        try {
-            const response = await this.request(`/Debt/user/${userId}`);
-            if (response && response.ok) {
-                return await response.json();
-            }
-            return [];
-        } catch (error) {
-            console.error('Get debts error:', error);
-            return [];
-        }
+        const response = await this.request(`/Debt/user/${userId}`);
+        if (!response?.ok) throw new Error('Could not load data for the selected month.');
+        return response.json();
     }
 
     static async getTotalDebtByUser(userId) {
@@ -416,15 +383,4 @@ export class ApiService {
         }
     }
 
-    static async deleteAllDebts() {
-        try {
-            const response = await this.request('/Debt/deleteAll', {
-                method: 'DELETE'
-            });
-            return response && response.ok;
-        } catch (error) {
-            console.error('Delete all debts error:', error);
-            return false;
-        }
-    }
 }

@@ -56,7 +56,7 @@ class Router {
 
             try {
                 await initHome();
-                window.renderApp();
+                if (window.location.hash === '#home') window.renderApp();
             } catch (_) {
                 // network failure: keep cached view. 401 path handled by ApiService.
             }
@@ -64,9 +64,15 @@ class Router {
         }
 
         app.innerHTML = '<div class="loading">Loading...</div>';
-        await initHome();
-        app.innerHTML = renderHome();
-        setupHomeHandlers();
+        try {
+            await initHome();
+            if (window.location.hash !== '#home') return;
+            app.innerHTML = renderHome();
+            setupHomeHandlers();
+        } catch {
+            app.innerHTML = '<p>Could not load this month.</p><button id="retryHome">Retry</button>';
+            document.getElementById('retryHome').onclick = () => this.handleHome();
+        }
     }
     
     handleReport() {

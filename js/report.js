@@ -123,7 +123,7 @@ export function renderFullReport() {
 
             <header class="full-report-heading">
                 <h1>PairXpenses — Full Expense Report</h1>
-                <p class="full-report-date">${new Date().toLocaleDateString('es-CO', { year: 'numeric', month: 'long', day: 'numeric' })}</p>
+                <p class="full-report-date">${escapeHtml(data.month || '')}</p>
             </header>
 
             <section class="full-report-summary">

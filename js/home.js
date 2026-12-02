@@ -1,10 +1,15 @@
+import { bogotaToday, selectedMonth, monthOffset, openMonth } from './month.js';
 import { escapeHtml } from './html.js';
 import { ApiService } from './api.js';
-import { saveHomeCache as _saveHomeCache, loadHomeCache } from './cache.js';
+import { saveHomeCache as _saveHomeCache, loadHomeCache, clearHomeCache } from './cache.js';
 
 import { isMobile, mobileLogout } from './mobile-session.js';
 
 let state = {
+    month: selectedMonth(),
+    calendar: null,
+    loaded: false,
+    archive: null,
     users: [],
     userA: { id: 1, name: 'User A' },
     userB: { id: 2, name: 'User B' },
@@ -20,7 +25,10 @@ let state = {
 };
 
 function saveHomeCache() {
+    if (!state.calendar || state.archive) return;
     _saveHomeCache({
+        month: state.month,
+        calendar: state.calendar,
         users: state.users,
         userA: state.userA,
         userB: state.userB,
@@ -43,12 +51,38 @@ function hydrateFromCache(cache) {
 
 export function renderHomeFromCache() {
     const cache = loadHomeCache();
-    if (!cache) return false;
+    if (cache?.month !== selectedMonth() || cache.calendar?.current !== bogotaToday().slice(0, 7)) return false;
+    state.calendar = cache.calendar;
     hydrateFromCache(cache);
     return true;
 }
 
 export async function initHome() {
+    state.loaded = false;
+    const response = await ApiService.request('/months');
+    if (!response?.ok) throw new Error('Could not load accounting months.');
+    state.calendar = await response.json();
+    state.month = selectedMonth();
+    const closed = state.calendar.closed.find(item => item.month === state.month);
+    if (!closed && (state.month < state.calendar.earliest || state.month > state.calendar.current)) {
+        openMonth(state.calendar.current);
+        return;
+    }
+    if (closed) {
+        const detail = await ApiService.request('/months/' + state.month);
+        if (!detail?.ok) throw new Error('Could not load closed month.');
+        state.archive = await detail.json();
+        state.percentageA = state.archive.report.percentageA ?? state.percentageA;
+        for (const key of ['A', 'B']) {
+            const user = state.archive.report['user' + key];
+            state['user' + key] = user;
+            for (const kind of ['payments', 'debts']) {
+                state[kind + key] = state.archive.entries?.[kind]?.filter(item => item.userId === user.id) || [];
+            }
+        }
+        return;
+    }
+    state.archive = null;
     const revision = state.splitRevision;
     const users = await ApiService.getUsers();
     if (users && users.length >= 2) {
@@ -62,6 +96,7 @@ export async function initHome() {
         loadUserData(state.userB.id, 'B'),
         loadSavedSplit(revision)
     ]);
+    state.loaded = true;
     saveHomeCache();
 }
 
@@ -89,7 +124,10 @@ export function renderHome() {
     return `
         <nav>
             <h1>PairXpenses</h1>
-            ${renderChargeControl()}
+            <label>Month / history
+                <select id="monthSelector">${monthOptions()}</select>
+            </label>
+            ${state.archive ? '<strong>Closed month</strong>' : renderChargeControl()}
         </nav>
         
         <main>
@@ -105,14 +143,7 @@ export function renderHome() {
             ${isMobile ? '<button id="mobileSignOut">Sign out of this phone</button>' : ''}
             <button id="generateReportBtn">Generate report</button>
             <button id="generateFullReportBtn">Full report (PDF)</button>
-            <div>
-                <div id="confirmationDialog" style="display: none;" class="confirmation-dialog">
-                    <p>Are you sure you want to start a new month and reset debts and payments?</p>
-                    <button id="confirmDeleteBtn">Yes</button>
-                    <button id="no-btn">No</button>
-                </div>
-                <button id="deleteAllBtn">Reset debts and payments</button>
-            </div>
+            ${!state.archive && state.month < state.calendar.current ? `<button id="closeMonth" ${state.loaded && state.savedPercentageA !== null ? '' : 'disabled'}>Close month</button>` : ''}
         </section>
         
         <!-- Edit Modal -->
@@ -156,6 +187,15 @@ export function renderHome() {
             </div>
         </div>
     `;
+}
+
+function monthOptions() {
+    const months = new Set(state.calendar.closed.map(item => item.month));
+    for (let key = state.calendar.current; key >= state.calendar.earliest; key = monthOffset(key, -1)) months.add(key);
+    return [...months].sort().reverse().map(key => {
+        const closed = state.calendar.closed.some(item => item.month === key);
+        return `<option value="${key}" ${key === state.month ? 'selected' : ''}>${key}${closed ? ' (closed)' : ''}</option>`;
+    }).join('');
 }
 
 function renderChargeControl() {
@@ -244,10 +284,10 @@ function renderUserColumn(user, userKey) {
         <div class="user-column">
             <div class="user-name">
                 <h3 id="userName${userKey}">${escapeHtml(user.name)}</h3>
-                <i class="bi bi-pencil-square edit-user-icon" data-userkey="${userKey}" style="cursor: pointer;"></i>
+                <i ${state.archive ? 'hidden' : ''} class="bi bi-pencil-square edit-user-icon" data-userkey="${userKey}" style="cursor: pointer;"></i>
             </div>
             
-            <form class="form-container" data-user="${userKey}">
+            ${state.archive ? '' : `<form class="form-container" data-user="${userKey}">
                 <h3>Add new entry:</h3>
                 <select class="item-type-select">
                     <option value="payment">Payment</option>
@@ -264,8 +304,13 @@ function renderUserColumn(user, userKey) {
                     <input type="number" class="item-value" min="0" required />
                 </div>
                 
+                <label>Entry date
+                    <input type="date" class="entry-date" required min="${state.month}-01"
+                        max="${new Date(Date.parse(monthOffset(state.month, 1) + '-01T12:00Z') - 86400000).toISOString().slice(0,10)}"
+                        value="${state.month === bogotaToday().slice(0,7) ? bogotaToday() : state.month + '-01'}" />
+                </label>
                 <button type="submit">Create</button>
-            </form>
+            </form>` }
             
             <div class="items-section">
                 <h3 style="text-align: center; font-family: 'Expletus Sans', sans-serif;">Payments</h3>
@@ -321,7 +366,8 @@ function renderDebtItem(debt) {
 }
 
 export function setupHomeHandlers() {
-    document.querySelectorAll('.item-row[data-kind]').forEach(row => {
+    document.getElementById('monthSelector').onchange = e => openMonth(e.target.value);
+    if (!state.archive) document.querySelectorAll('.item-row[data-kind]').forEach(row => {
         row.addEventListener('click', () => {
             const kind = row.dataset.kind;
             const items = kind === 'payment'
@@ -375,7 +421,7 @@ export function setupHomeHandlers() {
     }
     
     const saveSplit = document.getElementById('saveSplit');
-    saveSplit.addEventListener('click', async () => {
+    saveSplit?.addEventListener('click', async () => {
         const status = document.getElementById('splitStatus');
         if (state.splitSaving || !hasSplitChanges()) return;
         const percentage = state.percentageA;
@@ -408,7 +454,7 @@ export function setupHomeHandlers() {
 
     // Reverse order checkbox
     const checkbox = document.getElementById('reverseOrderCheckbox');
-    checkbox.addEventListener('change', (e) => {
+    checkbox?.addEventListener('change', (e) => {
         state.isOrderReversed = e.target.checked;
         renderApp();
     });
@@ -436,7 +482,7 @@ export function setupHomeHandlers() {
                 
                 const userId = state[`user${userKey}`].id;
                 
-                const entry = { name, value, userId };
+                const entry = { name, value, userId, createDate: form.querySelector('.entry-date').value + 'T12:00:00' };
                 const saved = itemType === 'payment'
                     ? await ApiService.createPayment(entry)
                     : await ApiService.createDebt(entry);
@@ -491,31 +537,22 @@ export function setupHomeHandlers() {
         }
     });
 
-    // Delete all button
-    document.getElementById('deleteAllBtn').addEventListener('click', () => {
-        document.getElementById('confirmationDialog').style.display = 'block';
-        document.getElementById('deleteAllBtn').style.display = 'none';
+    document.getElementById('closeMonth')?.addEventListener('click', async event => {
+        const button = event.currentTarget;
+        const message = `Confirm you have settled ${state.month} using the ${state.percentageA}/${100 - state.percentageA} split? Closing makes the entries read-only.`;
+        if (!window.confirm(message)) return;
+        button.disabled = true;
+        try {
+            const response = await ApiService.request(`/months/${state.month}/close?percentageA=${state.percentageA}`, { method: 'POST' });
+            if (!response?.ok) throw new Error(await response?.text() || 'Could not confirm the change.');
+            clearHomeCache();
+            window.location.reload();
+        } catch (error) {
+            window.alert(error.message);
+            button.disabled = false;
+        }
     });
-    
-    // Confirm delete
-    document.getElementById('confirmDeleteBtn').addEventListener('click', async () => {
-        await ApiService.deleteAllDebts();
-        await ApiService.deleteAllPayments();
-        
-        await loadUserData(state.userA.id, 'A');
-        await loadUserData(state.userB.id, 'B');
-        
-        document.getElementById('confirmationDialog').style.display = 'none';
-        document.getElementById('deleteAllBtn').style.display = 'block';
-        renderApp();
-    });
-    
-    // Cancel delete
-    document.getElementById('no-btn').addEventListener('click', () => {
-        document.getElementById('confirmationDialog').style.display = 'none';
-        document.getElementById('deleteAllBtn').style.display = 'block';
-    });
-    
+
     // Setup modal handlers
     const editForm = document.getElementById('editForm');
     if (editForm) {
@@ -616,8 +653,21 @@ window.handleUserFormSubmit = async function(e) {
 };
 
 async function buildMonthlyReport() {
-    const data = await ApiService.getReport(state.percentageA);
-    if (!data || !data.hasData) return null;
+    const data = state.archive?.report ?? await ApiService.getReport(state.percentageA);
+    if (!data) return null;
+    if (!data.hasData) {
+        return {
+            data,
+            report: {
+                report1: `No payments or debts were recorded for ${state.month}.`,
+                report2: '',
+                report3: '',
+                report4: '',
+                report5: '',
+                finalReport: state.archive ? 'This empty month was settled and closed.' : 'There is nothing to report yet.'
+            }
+        };
+    }
 
     const formatCurrency = (value) => new Intl.NumberFormat('es-CO', {
         style: 'currency',
@@ -633,7 +683,7 @@ async function buildMonthlyReport() {
     const overspentByB = b.totalPayment > b.share;
 
     let report = {
-        report1: `Total pair expenses during the month: ${formatCurrency(data.totalExpense)}.\n`,
+        report1: `Total pair expenses for ${state.month}: ${formatCurrency(data.totalExpense)}.\n`,
         report2: '',
         report3: '',
         report4: '',
@@ -679,7 +729,8 @@ async function buildMonthlyReport() {
         const fromName = data.settlement.fromUserId === a.id ? a.name : b.name;
         const toName = data.settlement.toUserId === a.id ? a.name : b.name;
         const amount = formatCurrency(data.settlement.amount);
-        report.finalReport = (overspentByA || overspentByB)
+        report.finalReport = state.archive ? `Settled: ${fromName} paid ${toName} ${amount}.`
+            : (overspentByA || overspentByB)
             ? `${fromName} owes ${toName} ${amount} for the month's expenses.`
             : `${fromName} owes ${amount} to ${toName}`;
     }
@@ -705,6 +756,7 @@ async function generateFullReport() {
     }
     sessionStorage.setItem('report', JSON.stringify(result.report));
     sessionStorage.setItem('fullReportData', JSON.stringify({
+        month: state.month,
         userA: {
             id: result.data.userA.id,
             name: result.data.userA.name,
@@ -767,10 +819,12 @@ window.handleEditFormSubmit = async function(e) {
         value
     };
     
-    if (modalState.type === 'payment') {
-        await ApiService.updatePayment(modalState.id, itemData);
-    } else {
-        await ApiService.updateDebt(modalState.id, itemData);
+    const updated = modalState.type === 'payment'
+        ? await ApiService.updatePayment(modalState.id, itemData)
+        : await ApiService.updateDebt(modalState.id, itemData);
+    if (!updated) {
+        window.alert('Could not update this entry. Reload to check whether the month is still open.');
+        return;
     }
     
     await loadUserData(state.userA.id, 'A');
@@ -806,10 +860,13 @@ window.handleModalDelete = async function() {
         deleteBtn.innerHTML = '<i class="bi bi-arrow-repeat" style="animation: spin 1s linear infinite;"></i> Deleting...';
         
         try {
-            if (modalState.type === 'payment') {
-                await ApiService.deletePayment(modalState.id);
-            } else {
-                await ApiService.deleteDebt(modalState.id);
+            const deleted = modalState.type === 'payment'
+                ? await ApiService.deletePayment(modalState.id)
+                : await ApiService.deleteDebt(modalState.id);
+            if (!deleted) {
+                window.alert('Could not delete this entry. Reload to check whether the month is still open.');
+                resetDeleteButton(deleteBtn);
+                return;
             }
             
             await loadUserData(state.userA.id, 'A');
