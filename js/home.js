@@ -9,7 +9,7 @@ let state = {
     userA: { id: 1, name: 'User A' },
     userB: { id: 2, name: 'User B' },
     percentageA: 50,
-    splitReady: false,
+    savedPercentageA: null,
     splitSaving: false,
     splitRevision: 0,
     isOrderReversed: false,
@@ -72,8 +72,9 @@ async function loadSavedSplit(revision) {
         const split = response.status === 204 ? null : await response.json();
         const percentage = split?.userId === state.userA.id ? split.percentage
             : split?.userId === state.userB.id ? 100 - split.percentage : 50;
-        if (!state.splitSaving && state.splitRevision === revision) state.percentageA = percentage;
-        state.splitReady = true;
+        if (state.splitSaving || state.splitRevision !== revision && state.savedPercentageA !== null) return;
+        state.savedPercentageA = percentage;
+        if (state.splitRevision === revision) state.percentageA = percentage;
     } catch (error) {
         console.error('Could not load the saved split', error);
     }
@@ -179,7 +180,7 @@ function renderChargeControl() {
                 <span>${escapeHtml(state.userB.name)}: <strong id="percentageBDisplay">${100 - state.percentageA}%</strong></span>
             </div>
             <div class="toggle-order">
-                <button type="button" id="saveSplit" ${state.splitReady && !state.splitSaving ? '' : 'disabled'}>Save split</button>
+                <button type="button" id="saveSplit" ${hasSplitChanges() ? '' : 'hidden'} ${state.splitSaving ? 'disabled' : ''}>Save split</button>
                 <span id="splitStatus" role="status"></span>
                 <label for="reverseOrderCheckbox">Reverse Order:</label>
                 <label class="switch">
@@ -191,6 +192,10 @@ function renderChargeControl() {
     `;
 }
 
+function hasSplitChanges() {
+    return state.savedPercentageA !== null && state.percentageA !== state.savedPercentageA;
+}
+
 function setPercentageA(value, skipInput) {
     const parsed = parseInt(value, 10);
     if (isNaN(parsed)) {
@@ -199,6 +204,9 @@ function setPercentageA(value, skipInput) {
     const nextValue = Math.min(100, Math.max(0, parsed));
     state.percentageA = nextValue;
     state.splitRevision++;
+    const saveSplit = document.getElementById('saveSplit');
+    saveSplit.hidden = !hasSplitChanges();
+    if (!state.splitSaving) document.getElementById('splitStatus').textContent = '';
 
     const percentageADisplay = document.getElementById('percentageADisplay');
     const percentageBDisplay = document.getElementById('percentageBDisplay');
@@ -369,25 +377,30 @@ export function setupHomeHandlers() {
     const saveSplit = document.getElementById('saveSplit');
     saveSplit.addEventListener('click', async () => {
         const status = document.getElementById('splitStatus');
-        if (state.splitSaving) return;
-        const revision = ++state.splitRevision;
+        if (state.splitSaving || !hasSplitChanges()) return;
+        const percentage = state.percentageA;
+        state.splitRevision++;
         state.splitSaving = true;
         saveSplit.disabled = true;
         status.textContent = 'Saving...';
         try {
             const response = await ApiService.request('/pair-settings/split', {
                 method: 'PUT',
-                body: JSON.stringify({ userId: state.userA.id, percentage: state.percentageA })
+                body: JSON.stringify({ userId: state.userA.id, percentage })
             });
+            if (response?.ok) state.savedPercentageA = percentage;
             status.textContent = response?.ok
-                ? (revision === state.splitRevision ? 'Split saved.' : 'Previous split saved. Current edits are unsaved.')
+                ? (hasSplitChanges() ? 'Previous split saved. Current edits are unsaved.' : 'Split saved.')
                 : 'Could not save the split.';
         } catch {
             status.textContent = 'Could not confirm the saved split.';
         } finally {
             state.splitSaving = false;
             const currentButton = document.getElementById('saveSplit');
-            if (currentButton) currentButton.disabled = !state.splitReady;
+            if (currentButton) {
+                currentButton.disabled = false;
+                currentButton.hidden = !hasSplitChanges();
+            }
             const currentStatus = document.getElementById('splitStatus');
             if (currentStatus) currentStatus.textContent = status.textContent;
         }
@@ -423,10 +436,13 @@ export function setupHomeHandlers() {
                 
                 const userId = state[`user${userKey}`].id;
                 
-                if (itemType === 'payment') {
-                    await ApiService.createPayment({ name, value, userId });
-                } else {
-                    await ApiService.createDebt({ name, value, userId });
+                const entry = { name, value, userId };
+                const saved = itemType === 'payment'
+                    ? await ApiService.createPayment(entry)
+                    : await ApiService.createDebt(entry);
+                if (saved === null) {
+                    window.alert('Could not confirm the save. Check the list before trying again.');
+                    return;
                 }
                 
                 await loadUserData(userId, userKey);
