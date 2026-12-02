@@ -9,6 +9,9 @@ let state = {
     userA: { id: 1, name: 'User A' },
     userB: { id: 2, name: 'User B' },
     percentageA: 50,
+    splitReady: false,
+    splitSaving: false,
+    splitRevision: 0,
     isOrderReversed: false,
     paymentsA: [],
     paymentsB: [],
@@ -36,7 +39,6 @@ function hydrateFromCache(cache) {
     state.paymentsB = cache.paymentsB || [];
     state.debtsA = cache.debtsA || [];
     state.debtsB = cache.debtsB || [];
-    // percentageA + isOrderReversed intentionally left at defaults
 }
 
 export function renderHomeFromCache() {
@@ -47,16 +49,34 @@ export function renderHomeFromCache() {
 }
 
 export async function initHome() {
+    const revision = state.splitRevision;
     const users = await ApiService.getUsers();
     if (users && users.length >= 2) {
-        state.users = users;
-        state.userA = users[0];
-        state.userB = users[1];
+        state.users = [...users].sort((a, b) => a.id - b.id);
+        state.userA = state.users[0];
+        state.userB = state.users[1];
     }
 
-    await loadUserData(state.userA.id, 'A');
-    await loadUserData(state.userB.id, 'B');
+    await Promise.all([
+        loadUserData(state.userA.id, 'A'),
+        loadUserData(state.userB.id, 'B'),
+        loadSavedSplit(revision)
+    ]);
     saveHomeCache();
+}
+
+async function loadSavedSplit(revision) {
+    try {
+        const response = await ApiService.request('/pair-settings/split');
+        if (!response?.ok) return;
+        const split = response.status === 204 ? null : await response.json();
+        const percentage = split?.userId === state.userA.id ? split.percentage
+            : split?.userId === state.userB.id ? 100 - split.percentage : 50;
+        if (!state.splitSaving && state.splitRevision === revision) state.percentageA = percentage;
+        state.splitReady = true;
+    } catch (error) {
+        console.error('Could not load the saved split', error);
+    }
 }
 
 async function loadUserData(userId, userKey) {
@@ -159,6 +179,8 @@ function renderChargeControl() {
                 <span>${escapeHtml(state.userB.name)}: <strong id="percentageBDisplay">${100 - state.percentageA}%</strong></span>
             </div>
             <div class="toggle-order">
+                <button type="button" id="saveSplit" ${state.splitReady && !state.splitSaving ? '' : 'disabled'}>Save split</button>
+                <span id="splitStatus" role="status"></span>
                 <label for="reverseOrderCheckbox">Reverse Order:</label>
                 <label class="switch">
                     <input type="checkbox" id="reverseOrderCheckbox" ${state.isOrderReversed ? 'checked' : ''} />
@@ -176,6 +198,7 @@ function setPercentageA(value, skipInput) {
     }
     const nextValue = Math.min(100, Math.max(0, parsed));
     state.percentageA = nextValue;
+    state.splitRevision++;
 
     const percentageADisplay = document.getElementById('percentageADisplay');
     const percentageBDisplay = document.getElementById('percentageBDisplay');
@@ -343,6 +366,33 @@ export function setupHomeHandlers() {
         });
     }
     
+    const saveSplit = document.getElementById('saveSplit');
+    saveSplit.addEventListener('click', async () => {
+        const status = document.getElementById('splitStatus');
+        if (state.splitSaving) return;
+        const revision = ++state.splitRevision;
+        state.splitSaving = true;
+        saveSplit.disabled = true;
+        status.textContent = 'Saving...';
+        try {
+            const response = await ApiService.request('/pair-settings/split', {
+                method: 'PUT',
+                body: JSON.stringify({ userId: state.userA.id, percentage: state.percentageA })
+            });
+            status.textContent = response?.ok
+                ? (revision === state.splitRevision ? 'Split saved.' : 'Previous split saved. Current edits are unsaved.')
+                : 'Could not save the split.';
+        } catch {
+            status.textContent = 'Could not confirm the saved split.';
+        } finally {
+            state.splitSaving = false;
+            const currentButton = document.getElementById('saveSplit');
+            if (currentButton) currentButton.disabled = !state.splitReady;
+            const currentStatus = document.getElementById('splitStatus');
+            if (currentStatus) currentStatus.textContent = status.textContent;
+        }
+    });
+
     // Reverse order checkbox
     const checkbox = document.getElementById('reverseOrderCheckbox');
     checkbox.addEventListener('change', (e) => {
