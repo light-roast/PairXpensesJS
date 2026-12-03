@@ -539,16 +539,32 @@ export function setupHomeHandlers() {
 
     document.getElementById('closeMonth')?.addEventListener('click', async event => {
         const button = event.currentTarget;
-        const message = `Confirm you have settled ${state.month} using the ${state.percentageA}/${100 - state.percentageA} split? Closing makes the entries read-only.`;
-        if (!window.confirm(message)) return;
         button.disabled = true;
         try {
-            const response = await ApiService.request(`/months/${state.month}/close?percentageA=${state.percentageA}`, { method: 'POST' });
-            if (!response?.ok) throw new Error(await response?.text() || 'Could not confirm the change.');
+            const month = state.month;
+            const percentage = state.percentageA;
+            const snapshot = await fetchSnapshot(month, percentage);
+            const { settlement, userA, userB } = snapshot.report;
+            let message = 'Neither of you owes a payment.';
+            if (settlement) {
+                const [from, to] = settlement.fromUserId === userA.id ? [userA, userB] : [userB, userA];
+                const amount = new Intl.NumberFormat('es-CO').format(settlement.amount);
+                message = `Confirm ${from.name} paid ${to.name} ${amount} COP.`;
+            }
+            if (!window.confirm(`${message} Close ${month} with the ${percentage}/${100 - percentage} split?`)) return;
+            const response = await ApiService.request(`/months/${month}/close?percentageA=${percentage}`, {
+                method: 'POST', headers: { 'If-Match': `"${snapshot.version}"` }
+            });
+            if (response?.status === 412) {
+                window.alert('The entries or split changed. Review the updated month and confirm again.');
+            } else if (!response?.ok) {
+                throw new Error(await response?.text() || 'Could not confirm the change.');
+            }
             clearHomeCache();
             window.location.reload();
         } catch (error) {
             window.alert(error.message);
+        } finally {
             button.disabled = false;
         }
     });
@@ -652,12 +668,23 @@ window.handleUserFormSubmit = async function(e) {
     }
 };
 
+async function fetchSnapshot(month, percentage) {
+    const response = await ApiService.request(`/months/${month}/snapshot?percentageA=${percentage}`);
+    if (!response?.ok) throw new Error('Could not load the current settlement.');
+    return response.json();
+}
+
 async function buildMonthlyReport() {
-    const data = state.archive?.report ?? await ApiService.getReport(state.percentageA);
-    if (!data) return null;
+    let snapshot;
+    try {
+        snapshot = state.archive ?? await fetchSnapshot(state.month, state.percentageA);
+    } catch {
+        return null;
+    }
+    const { report: data, entries } = snapshot;
     if (!data.hasData) {
         return {
-            data,
+            data, entries,
             report: {
                 report1: `No payments or debts were recorded for ${state.month}.`,
                 report2: '',
@@ -735,7 +762,7 @@ async function buildMonthlyReport() {
             : `${fromName} owes ${amount} to ${toName}`;
     }
 
-    return { data, report };
+    return { data, report, entries };
 }
 
 async function generateReport() {
@@ -760,14 +787,14 @@ async function generateFullReport() {
         userA: {
             id: result.data.userA.id,
             name: result.data.userA.name,
-            payments: state.paymentsA || [],
-            debts: state.debtsA || []
+            payments: result.entries.payments.filter(item => item.userId === result.data.userA.id),
+            debts: result.entries.debts.filter(item => item.userId === result.data.userA.id)
         },
         userB: {
             id: result.data.userB.id,
             name: result.data.userB.name,
-            payments: state.paymentsB || [],
-            debts: state.debtsB || []
+            payments: result.entries.payments.filter(item => item.userId === result.data.userB.id),
+            debts: result.entries.debts.filter(item => item.userId === result.data.userB.id)
         }
     }));
     window.location.hash = '#full-report';

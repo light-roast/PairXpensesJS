@@ -5,11 +5,11 @@ export function bogotaToday() {
     return ['year', 'month', 'day'].map(type => parts.find(p => p.type === type).value).join('-');
 }
 
-let pageMonth;
+const initialMonth = bogotaToday().slice(0, 7);
 
 export function selectedMonth() {
     const requested = new URLSearchParams(window.location?.search).get('month');
-    return pageMonth ??= /^\d{4}-(0[1-9]|1[0-2])$/.test(requested) ? requested : bogotaToday().slice(0, 7);
+    return /^\d{4}-(0[1-9]|1[0-2])$/.test(requested) ? requested : initialMonth;
 }
 
 export function monthOffset(month, offset) {
@@ -23,4 +23,9 @@ export function openMonth(month) {
     url.searchParams.set('month', month);
     url.hash = 'home';
     window.location.assign(url);
+}
+
+export function refreshDefaultMonth() {
+    if (!document.hidden && !new URLSearchParams(window.location.search).has('month')
+        && initialMonth !== bogotaToday().slice(0, 7)) window.location.reload();
 }

@@ -1,3 +1,4 @@
+import { refreshDefaultMonth } from './month.js';
 import { renderLogin, setupLoginHandlers } from './login.js';
 import { renderHome, setupHomeHandlers, initHome, renderHomeFromCache } from './home.js';
 import { renderReport, renderNoReport, renderFullReport, saveReportPdf } from './report.js';
@@ -127,6 +128,8 @@ async function startApp() {
             }
         });
     }
+    document.addEventListener('visibilitychange', refreshDefaultMonth);
+    window.addEventListener('pageshow', refreshDefaultMonth);
     new Router();
 }
 document.addEventListener('DOMContentLoaded', startApp);
